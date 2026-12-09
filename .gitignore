@@ -1,0 +1,70 @@
+# Android / Gradle
+.gradle/
+build/
+*/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+release/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# Kotlin
+.kotlin/
+
+# Rust
+target/
+**/*.rs.bk
+Cargo.lock.bak
+
+# Native
+*.so
+*.dylib
+*.dll
+*.o
+*.a
+
+# Signing / secrets
+keystore.properties
+signing.properties
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+secrets/
+_secrets/
+
+# Logs / temp
+*.log
+*.tmp
+*.swp
+.DS_Store
+Thumbs.db
+
+# Build artifacts / spike outputs
+spike/out/
+sbom/
+
+# Local tooling
+.vscode/
+.opencode/
+
+# Build-time panel secret (never commit)
+rust/client-panel/sec-password.txt
+
+# BoringSSL prebuilt static libraries (built locally/CI; never commit)
+third_party/boringssl/
+
+# CI 本地/工作流证据（不提交）
+ci-evidence/

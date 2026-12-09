@@ -1,0 +1,101 @@
+[package]
+name = "client-core"
+version = "2.0.0-beta.2"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+description = "Minimal Rust client data plane: SOCKS5 -> VLESS/WS/TLS/mlkem (R2 PoC)"
+
+[[bin]]
+name = "client-core"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.dependencies]
+wintun = "0.5.1"
+smoltcp = { version = "0.14.0", default-features = false, features = [
+  "std",
+  "alloc",
+  "medium-ip",
+  "proto-ipv4",
+  "socket-tcp",
+  "socket-udp",
+  "socket-tcp-cubic",
+  "socket-tcp-reno",
+] }
+windows-service = "0.8.1"
+rustls-platform-verifier = "0.7.1"
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
+  "Win32_Networking_WinSock",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_System_Threading",
+  "Win32_System_Registry",
+  "Win32_System_ProcessStatus",
+  "Win32_System_WindowsProgramming",
+] }
+
+[dependencies]
+age = { version = "0.11.1", features = ["armor"] }
+anyhow = "1.0.104"
+arc-swap = "1.9.5"
+async-trait = "0.1"
+base64 = "0.23.1"
+bytes = "1.12.1"
+clap = { version = "4.6.7", features = ["derive"] }
+# 控制面：面板登录/账户/订阅地址（FlClash 兼容模式 panel.* 方法）。
+client-panel = { path = "../client-panel" }
+fancy-regex = "0.16.2"
+flate2 = "1.1.11"
+futures = "0.3.34"
+h2 = "0.4.20"
+http = "1.5.0"
+ipnet = "2.12"
+percent-encoding = "2"
+ring = "0.17.14"
+rustls = { version = "0.23.46", default-features = false, features = ["std", "tls12", "aws_lc_rs", "logging"] }
+rustls-pki-types = "1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+serde_yaml_ng = "0.10"
+sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
+thiserror = "2"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "io-util", "fs"] }
+tokio-rustls = "0.26.6"
+tls-boring = { path = "../tls-boring" }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+tracing = "0.1.44"
+tracing-appender = "0.2.3"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
+url = "2"
+uuid = { version = "1.29.2", features = ["serde", "v4"] }
+zeroize = "1.8"
+# 复用节点服务端仓库的共享协议 crate（VLESS 帧 + mlkem 握手）。
+# 以 tag 固定版本，保证仓库可独立构建。
+v2node-proto = { git = "https://github.com/Mcloud136/v2node-rust", tag = "v0.2.2", version = "0.1.0" }
+
+[target.'cfg(not(windows))'.dependencies]
+rustls-native-certs = "0.8.5"
+webpki-roots = "1.0.12"
+
+[dev-dependencies]
+rcgen = "0.14"
+tokio = { version = "1.54.1", features = ["test-util"] }
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+libc = "0.2"
+smoltcp = { version = "0.14.0", default-features = false, features = [
+  "std",
+  "alloc",
+  "medium-ip",
+  "proto-ipv4",
+  "socket-tcp",
+  "socket-udp",
+  "socket-tcp-cubic",
+  "socket-tcp-reno",
+] }

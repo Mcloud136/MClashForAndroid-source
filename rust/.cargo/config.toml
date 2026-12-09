@@ -1,0 +1,11 @@
+# Android 16KB page size：arm64 由 NDK r30 默认 16KB，armv7 默认 4KB；
+# 统一显式指定，确保最终 .so 的 LOAD 段 Align=0x4000。
+[target.aarch64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
+
+[target.armv7-linux-androideabi]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
+
+# x86_64 模拟器默认 4KB；显式 16KB 以便与 API37 16KB 镜像和统一门禁一致。
+[target.x86_64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]

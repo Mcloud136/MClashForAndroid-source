@@ -1,0 +1,19 @@
+[versions]
+agp = "9.5.3"
+buildTools = "37.0.0"
+compileSdk = "37"
+minSdk = "31"
+targetSdk = "37"
+coreKtx = "1.19.1"
+appcompat = "1.8.0"
+activity = "1.13.0"
+material = "1.14.0"
+
+[libraries]
+androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
+androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
+androidx-activity-ktx = { module = "androidx.activity:activity-ktx", version.ref = "activity" }
+material = { module = "com.google.android.material:material", version.ref = "material" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }

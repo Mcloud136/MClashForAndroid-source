@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name="cn.mcloud.mclash.service.DebugMetricsReceiver"
+            android:exported="true"
+            android:process=":core">
+            <intent-filter>
+                <action android:name="cn.mcloud.mclash.DEBUG_METRICS" />
+                <action android:name="cn.mcloud.mclash.DEBUG_RESET_NETWORK" />
+                <action android:name="cn.mcloud.mclash.DEBUG_STOP_VPN_SERVICE" />
+                <action android:name="cn.mcloud.mclash.DEBUG_W7_STALE_PROBE_ARM" />
+                <action android:name="cn.mcloud.mclash.DEBUG_W7_STALE_PROBE_ARM_START" />
+                <action android:name="cn.mcloud.mclash.DEBUG_W7_STALE_PROBE_STATUS" />
+                <action android:name="cn.mcloud.mclash.DEBUG_W7_STALE_PROBE_CLEAR" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

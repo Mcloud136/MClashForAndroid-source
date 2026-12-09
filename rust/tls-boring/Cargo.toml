@@ -1,0 +1,26 @@
+[package]
+name = "tls-boring"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Safe async wrapper over the in-tree BoringSSL client with a Chromium-equivalent ClientHello"
+
+[dependencies]
+tls-boring-sys = { path = "../tls-boring-sys" }
+tokio = { version = "1.54.1", features = ["io-util", "net"] }
+
+[dev-dependencies]
+h2 = "0.4.20"
+bytes = "1"
+http = "1.5.0"
+rcgen = "0.14"
+rustls = { version = "0.23.46", default-features = false, features = ["std", "tls12", "aws_lc_rs", "logging"] }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "io-util", "net", "time", "sync"] }
+tokio-rustls = "0.26.6"
+
+[[example]]
+name = "clienthello"
+path = "examples/clienthello.rs"
+
+[lints]
+workspace = true

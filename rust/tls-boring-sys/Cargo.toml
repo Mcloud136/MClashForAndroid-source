@@ -1,0 +1,18 @@
+[package]
+name = "tls-boring-sys"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Minimal, isolated FFI bindings to the BoringSSL built from chromium-src-158 (API 44)"
+
+[dependencies]
+# 证书压缩解压回调（compress_certificate=[2]）必须由本 crate 提供，
+# 因为它是唯一允许 unsafe 的边界。
+brotli-decompressor = "5"
+
+[build-dependencies]
+# build.rs 校验 bssl-stamp.txt 中的实际库文件 SHA-256。
+sha2 = "0.10"
+
+[lints]
+workspace = true

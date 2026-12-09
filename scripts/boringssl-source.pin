@@ -1,0 +1,9 @@
+# BoringSSL source pin (W5a, 2026-12-08)
+# key=value; consumed by scripts/build-boringssl-android.sh, scripts/sbom.sh,
+# scripts/build-record.sh. No secrets; source mirror only.
+chromium_version=158.0.8127.30
+chromium_tag=M158.0.8127.30
+bssl_commit=ea9f3a34c3977144c45d272be81842fd891a0bdb
+bssl_describe=0.20261020.0-26-gea9f3a34c
+api=44
+mirror="Chromium 158.0.8127.30 archive -> src/third_party/boringssl/src"

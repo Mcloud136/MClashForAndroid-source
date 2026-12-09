@@ -1,0 +1,522 @@
+{
+  "schema": 1,
+  "generated": "2026-12-08",
+  "upstream": {
+    "repo": "Mcloud136/MClash",
+    "commit": "92509db961c2394133632297ce35fab931fe0f10",
+    "short": "92509db",
+    "subject": "perf(tun): use poll/eventfd for Android rx",
+    "base_commit": "14d75839aeba411687454dd7d9496de6dcfe1616",
+    "tls_source_commit": "8a492df9ce0fd18a7cf56bffc3008f5e20944344"
+  },
+  "roots": {
+    "rust/core": "crates/client-core",
+    "rust/tls-boring": "crates/tls-boring",
+    "rust/tls-boring-sys": "crates/tls-boring-sys"
+  },
+  "excluded_local": [
+    "rust/core/UPSTREAM.md",
+    "rust/core/UPSTREAM.pin"
+  ],
+  "upstream_not_vendored": [
+    "crates/client-core/examples/bench_echo.rs",
+    "crates/client-core/examples/bench_ext.rs",
+    "crates/client-core/examples/bench_micro.rs",
+    "crates/client-core/examples/panic_probe.rs",
+    "crates/client-core/examples/tun_bench.rs",
+    "crates/client-core/examples/tun_finclose.rs",
+    "crates/client-core/examples/tun_leak.rs",
+    "crates/client-core/examples/tun_mem.rs",
+    "crates/client-core/examples/tun_smoke.rs",
+    "crates/client-core/examples/tun_soak.rs",
+    "crates/client-core/examples/tun_stop_mem.rs",
+    "crates/client-core/examples/tun_wan.rs"
+  ],
+  "whitelist": [
+    {
+      "path": "rust/core/src/context.rs",
+      "sha256": "de8c640e8319ec519c69d61226ab4b3481da230508adf1aafcb508cd969fcf18",
+      "upstream_sha256": "5b66cbe788b7abbe218c5a90947b10dbaf9d83dd2d58b76a96ea9250ef5fc504",
+      "reason": "Android 专属 clear_current_context()：JNI 在 core 启动/退出/stop_core 时清空快照；上游仅 Windows 构建路径。"
+    },
+    {
+      "path": "rust/core/src/outbound.rs",
+      "sha256": "d86cf1f6460412d3cd2a6c0f0d87ede8c745f2dd676d21776299e9c13f126d53",
+      "upstream_sha256": "647e8cee9780cea901159ea2e99998d7ac4e59335ca1c1572a15c3e441020b14",
+      "reason": "Android 编译所需非 Windows ServerVerifier 强转 + XHTTP first_byte 由 VlessResponseGate/GateMetrics 落账（TTFB 观测）。"
+    },
+    {
+      "path": "rust/core/src/tun/mod.rs",
+      "sha256": "a0de909bb9b33934962978fd10ee1fc18505dc09ae53a9a6e7ddb219ff34b94b",
+      "upstream_sha256": "67bfce06dc5d3bddd731cff1df8afd7c32d96cdce4b1085fe3e423fea06e8c8f",
+      "reason": "Android rx poll/eventfd 唤醒句柄与 reset_network/Drop 兜底（92509db 已含 device_fd 本体，mod.rs 仍有本地衔接差异）。"
+    },
+    {
+      "path": "rust/tls-boring-sys/build.rs",
+      "sha256": "ad179b9eb6433ab15708a51bec196cef11442220ee612863a1c06727a1241e62",
+      "upstream_sha256": "9117a19936616861edc6fd7fbd293ee947e9402bb0d0fbf73a5ddddc6bf318c6",
+      "reason": "Android x86_64 目标映射（BoringSSL 预编译库路径）；上游仅 Windows/Linux 构建。"
+    }
+  ],
+  "files": [
+    {
+      "path": "rust/core/Cargo.toml",
+      "upstream_path": "crates/client-core/Cargo.toml",
+      "sha256": "3c16f29e50bd2c0cdf8782113feca468b5c66ffc02cf50c14b7a4e005f946548",
+      "upstream_sha256": "3c16f29e50bd2c0cdf8782113feca468b5c66ffc02cf50c14b7a4e005f946548",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/app.rs",
+      "upstream_path": "crates/client-core/src/app.rs",
+      "sha256": "44ffcbec7e79e7e229134e168e8df8d907daec8b25cfb0be20fbe2a06babcf9e",
+      "upstream_sha256": "44ffcbec7e79e7e229134e168e8df8d907daec8b25cfb0be20fbe2a06babcf9e",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/capability.rs",
+      "upstream_path": "crates/client-core/src/capability.rs",
+      "sha256": "5f2743242fda0f0c3ac4c5358304b19c917b456b683e2a446adad9b0fa1452c8",
+      "upstream_sha256": "5f2743242fda0f0c3ac4c5358304b19c917b456b683e2a446adad9b0fa1452c8",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/config.rs",
+      "upstream_path": "crates/client-core/src/config.rs",
+      "sha256": "6532e17c62108d3bbe642d147af671998815cb55e663714ce314fd95ea374a24",
+      "upstream_sha256": "6532e17c62108d3bbe642d147af671998815cb55e663714ce314fd95ea374a24",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/context.rs",
+      "upstream_path": "crates/client-core/src/context.rs",
+      "sha256": "de8c640e8319ec519c69d61226ab4b3481da230508adf1aafcb508cd969fcf18",
+      "upstream_sha256": "5b66cbe788b7abbe218c5a90947b10dbaf9d83dd2d58b76a96ea9250ef5fc504",
+      "status": "whitelist",
+      "reason": "Android 专属 clear_current_context()：JNI 在 core 启动/退出/stop_core 时清空快照；上游仅 Windows 构建路径。"
+    },
+    {
+      "path": "rust/core/src/contract.rs",
+      "upstream_path": "crates/client-core/src/contract.rs",
+      "sha256": "0d5bdaecd21bfd4d900ba1bcee73cd8c587fd859b1266e870597487061ba817f",
+      "upstream_sha256": "0d5bdaecd21bfd4d900ba1bcee73cd8c587fd859b1266e870597487061ba817f",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/dial.rs",
+      "upstream_path": "crates/client-core/src/dial.rs",
+      "sha256": "dc142f01d2d1321eea5207aa8d72ca28b7749a32b7c534b924e8f248dbe158c8",
+      "upstream_sha256": "dc142f01d2d1321eea5207aa8d72ca28b7749a32b7c534b924e8f248dbe158c8",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/dns.rs",
+      "upstream_path": "crates/client-core/src/dns.rs",
+      "sha256": "1d53c14b855d39049254188827bde890d2814e0a83705467d41d886bed7cf1aa",
+      "upstream_sha256": "1d53c14b855d39049254188827bde890d2814e0a83705467d41d886bed7cf1aa",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/ech.rs",
+      "upstream_path": "crates/client-core/src/ech.rs",
+      "sha256": "2de6dd97f36eed1fcc58c8ee9657a6250fb89ffb792a047d0e070fa59f14ae53",
+      "upstream_sha256": "2de6dd97f36eed1fcc58c8ee9657a6250fb89ffb792a047d0e070fa59f14ae53",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/error.rs",
+      "upstream_path": "crates/client-core/src/error.rs",
+      "sha256": "6cad5be6da3c64605cac0194d1f131fbe8843ee0f787f2b70d9b3d6e154fb21d",
+      "upstream_sha256": "6cad5be6da3c64605cac0194d1f131fbe8843ee0f787f2b70d9b3d6e154fb21d",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/fetch.rs",
+      "upstream_path": "crates/client-core/src/fetch.rs",
+      "sha256": "4a9433434f3707f531eebb9c159a968bd65993e3e56033535dce90f60daa19ca",
+      "upstream_sha256": "4a9433434f3707f531eebb9c159a968bd65993e3e56033535dce90f60daa19ca",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/flclash/filter_validate.rs",
+      "upstream_path": "crates/client-core/src/flclash/filter_validate.rs",
+      "sha256": "f9d605328e8b3b84628f37b0854d286ad360dede7f94a8015ad61621bc6771c6",
+      "upstream_sha256": "f9d605328e8b3b84628f37b0854d286ad360dede7f94a8015ad61621bc6771c6",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/flclash/methods.rs",
+      "upstream_path": "crates/client-core/src/flclash/methods.rs",
+      "sha256": "b7d5a971968271b280d3f3e5c106cce883819e2e90f94f1d278673965fe51bb5",
+      "upstream_sha256": "b7d5a971968271b280d3f3e5c106cce883819e2e90f94f1d278673965fe51bb5",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/flclash/mod.rs",
+      "upstream_path": "crates/client-core/src/flclash/mod.rs",
+      "sha256": "7b65f682252c69ce0ed1c4f1008b06e328e304cdd9cb4974dd6a5de7bfbab8b1",
+      "upstream_sha256": "7b65f682252c69ce0ed1c4f1008b06e328e304cdd9cb4974dd6a5de7bfbab8b1",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/flclash/profile.rs",
+      "upstream_path": "crates/client-core/src/flclash/profile.rs",
+      "sha256": "57146f82d08b5fd1fc04e0c9aaba38e0e7f01b83db264c32839decc2a2acff83",
+      "upstream_sha256": "57146f82d08b5fd1fc04e0c9aaba38e0e7f01b83db264c32839decc2a2acff83",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/flclash/proxy_validate.rs",
+      "upstream_path": "crates/client-core/src/flclash/proxy_validate.rs",
+      "sha256": "8fdc8ead469e4fc704a32fbcba01a57b111a1bcff2fa278894f83cf0a517b0a0",
+      "upstream_sha256": "8fdc8ead469e4fc704a32fbcba01a57b111a1bcff2fa278894f83cf0a517b0a0",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/flclash/services.rs",
+      "upstream_path": "crates/client-core/src/flclash/services.rs",
+      "sha256": "e9df3f04346ed848d449ec0285e3b24d20594570b8cd43cfc2aa8c588bdf2db2",
+      "upstream_sha256": "e9df3f04346ed848d449ec0285e3b24d20594570b8cd43cfc2aa8c588bdf2db2",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/flclash/share_link.rs",
+      "upstream_path": "crates/client-core/src/flclash/share_link.rs",
+      "sha256": "8b13fc0cfb143b66532a81020bc224364b6dfd3dfaee0c35a6ba1b2e7f80011c",
+      "upstream_sha256": "8b13fc0cfb143b66532a81020bc224364b6dfd3dfaee0c35a6ba1b2e7f80011c",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/flclash/transport.rs",
+      "upstream_path": "crates/client-core/src/flclash/transport.rs",
+      "sha256": "cc93898d56e027f07e3be75336a43788d22e46e39f9ab449920db200ce7535d2",
+      "upstream_sha256": "cc93898d56e027f07e3be75336a43788d22e46e39f9ab449920db200ce7535d2",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/geo.rs",
+      "upstream_path": "crates/client-core/src/geo.rs",
+      "sha256": "db90d7f84c3b93867dc5c808bff61804aded0303e233cdb8dcfa8a07c49637e3",
+      "upstream_sha256": "db90d7f84c3b93867dc5c808bff61804aded0303e233cdb8dcfa8a07c49637e3",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/health.rs",
+      "upstream_path": "crates/client-core/src/health.rs",
+      "sha256": "adb4745a27276d72347a60040af0e50f555e7a2541880de8257573a3b4037dcf",
+      "upstream_sha256": "adb4745a27276d72347a60040af0e50f555e7a2541880de8257573a3b4037dcf",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/httpproxy.rs",
+      "upstream_path": "crates/client-core/src/httpproxy.rs",
+      "sha256": "83dd0c4feeb8fce6a525f084ba6a7c62c26b187c5c354af56689530bf1c8f8c0",
+      "upstream_sha256": "83dd0c4feeb8fce6a525f084ba6a7c62c26b187c5c354af56689530bf1c8f8c0",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/ipc.rs",
+      "upstream_path": "crates/client-core/src/ipc.rs",
+      "sha256": "122a3ac5bcfd4517d62662dac866b687f100eb3484f6dec5ce0d8a3d2b17f08d",
+      "upstream_sha256": "122a3ac5bcfd4517d62662dac866b687f100eb3484f6dec5ce0d8a3d2b17f08d",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/ipc_transport/acl.rs",
+      "upstream_path": "crates/client-core/src/ipc_transport/acl.rs",
+      "sha256": "6d8666cb5d4423e3f133a51cb00c8ed572a30e7a7a17561519ecd153e709abdf",
+      "upstream_sha256": "6d8666cb5d4423e3f133a51cb00c8ed572a30e7a7a17561519ecd153e709abdf",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/ipc_transport/mod.rs",
+      "upstream_path": "crates/client-core/src/ipc_transport/mod.rs",
+      "sha256": "c51bd8f051b0972c10ae2043043c0379ab4c35ca9caf2bf04ae7783b81f1ca50",
+      "upstream_sha256": "c51bd8f051b0972c10ae2043043c0379ab4c35ca9caf2bf04ae7783b81f1ca50",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/ipc_transport/pipe.rs",
+      "upstream_path": "crates/client-core/src/ipc_transport/pipe.rs",
+      "sha256": "43fa0acb8ac835f5c075bc405baa62cdf318b0cee34f46c06e0a9f1ac8d55ca3",
+      "upstream_sha256": "43fa0acb8ac835f5c075bc405baa62cdf318b0cee34f46c06e0a9f1ac8d55ca3",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/lib.rs",
+      "upstream_path": "crates/client-core/src/lib.rs",
+      "sha256": "487b6fd79f9004aaa05338ade07e02d6b4361018525975f7b502823ab5bd6571",
+      "upstream_sha256": "487b6fd79f9004aaa05338ade07e02d6b4361018525975f7b502823ab5bd6571",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/logging.rs",
+      "upstream_path": "crates/client-core/src/logging.rs",
+      "sha256": "e6a8e3151f1c56f0e7a263dfe6fac5321d6ffaafac2afc21854f5bff55be0945",
+      "upstream_sha256": "e6a8e3151f1c56f0e7a263dfe6fac5321d6ffaafac2afc21854f5bff55be0945",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/main.rs",
+      "upstream_path": "crates/client-core/src/main.rs",
+      "sha256": "ff2da9a58d1faf569f0e564b2c25f6581d4bad583ce598dc459e56b0c53412f7",
+      "upstream_sha256": "ff2da9a58d1faf569f0e564b2c25f6581d4bad583ce598dc459e56b0c53412f7",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/metrics.rs",
+      "upstream_path": "crates/client-core/src/metrics.rs",
+      "sha256": "3ec7a5295b622cb2368c60d3fcf54b862029144a73f93da04d412d13dd8421c4",
+      "upstream_sha256": "3ec7a5295b622cb2368c60d3fcf54b862029144a73f93da04d412d13dd8421c4",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/net_bind.rs",
+      "upstream_path": "crates/client-core/src/net_bind.rs",
+      "sha256": "f92c5cc5e02f6bc52e3ce0fb1ba57b9216d0a132209e0ec42008ab7c0eddd18e",
+      "upstream_sha256": "f92c5cc5e02f6bc52e3ce0fb1ba57b9216d0a132209e0ec42008ab7c0eddd18e",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/network.rs",
+      "upstream_path": "crates/client-core/src/network.rs",
+      "sha256": "6be94c19674220eb7a71280c07bed0310b597773735eb53c32addefcb57cbe4a",
+      "upstream_sha256": "6be94c19674220eb7a71280c07bed0310b597773735eb53c32addefcb57cbe4a",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/outbound.rs",
+      "upstream_path": "crates/client-core/src/outbound.rs",
+      "sha256": "d86cf1f6460412d3cd2a6c0f0d87ede8c745f2dd676d21776299e9c13f126d53",
+      "upstream_sha256": "647e8cee9780cea901159ea2e99998d7ac4e59335ca1c1572a15c3e441020b14",
+      "status": "whitelist",
+      "reason": "Android 编译所需非 Windows ServerVerifier 强转 + XHTTP first_byte 由 VlessResponseGate/GateMetrics 落账（TTFB 观测）。"
+    },
+    {
+      "path": "rust/core/src/procinfo.rs",
+      "upstream_path": "crates/client-core/src/procinfo.rs",
+      "sha256": "9a8fb94459f931e428f4fd394ddda122c137ced5299d89d5a8adf0ed5c5227b0",
+      "upstream_sha256": "9a8fb94459f931e428f4fd394ddda122c137ced5299d89d5a8adf0ed5c5227b0",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/profile.rs",
+      "upstream_path": "crates/client-core/src/profile.rs",
+      "sha256": "6bcc503d8af4acb18e061b9fe19d797205b60476e7781afb130800f5010ac0b0",
+      "upstream_sha256": "6bcc503d8af4acb18e061b9fe19d797205b60476e7781afb130800f5010ac0b0",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/protocol.rs",
+      "upstream_path": "crates/client-core/src/protocol.rs",
+      "sha256": "923d4892c86d71a9d6167d6cb157a81c3eace0fe4d5652febd42a62621205bb9",
+      "upstream_sha256": "923d4892c86d71a9d6167d6cb157a81c3eace0fe4d5652febd42a62621205bb9",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/redact.rs",
+      "upstream_path": "crates/client-core/src/redact.rs",
+      "sha256": "b2081a05cc2d06c4736e87b56a437f61f66f2fd5a4596c1de7ece2a846585df8",
+      "upstream_sha256": "b2081a05cc2d06c4736e87b56a437f61f66f2fd5a4596c1de7ece2a846585df8",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/relay.rs",
+      "upstream_path": "crates/client-core/src/relay.rs",
+      "sha256": "cd25426799465a5d2b99a13b91ea878f7a7fe22ee980249d74361fb205f598de",
+      "upstream_sha256": "cd25426799465a5d2b99a13b91ea878f7a7fe22ee980249d74361fb205f598de",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/reload.rs",
+      "upstream_path": "crates/client-core/src/reload.rs",
+      "sha256": "c186ce9dfe45c545fa1a76ce7336b1f8dfedddcec9dfb87124ab107000e6e7c2",
+      "upstream_sha256": "c186ce9dfe45c545fa1a76ce7336b1f8dfedddcec9dfb87124ab107000e6e7c2",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/resolver.rs",
+      "upstream_path": "crates/client-core/src/resolver.rs",
+      "sha256": "d9b0397127c842bc43024f46292be40e0971da1f8d9480d4dd4f69a44ae0610d",
+      "upstream_sha256": "d9b0397127c842bc43024f46292be40e0971da1f8d9480d4dd4f69a44ae0610d",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/router.rs",
+      "upstream_path": "crates/client-core/src/router.rs",
+      "sha256": "734e558f0d3022bdc6f9d52fd99e36534c3142dc7b605a89c4bd64b8404b3220",
+      "upstream_sha256": "734e558f0d3022bdc6f9d52fd99e36534c3142dc7b605a89c4bd64b8404b3220",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/rules.rs",
+      "upstream_path": "crates/client-core/src/rules.rs",
+      "sha256": "12742416e2a45383c2ba00eab8243600a3cfee71a2320fbfdf97e9c490d81711",
+      "upstream_sha256": "12742416e2a45383c2ba00eab8243600a3cfee71a2320fbfdf97e9c490d81711",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/service.rs",
+      "upstream_path": "crates/client-core/src/service.rs",
+      "sha256": "e9c518f80cfad97b7b16d4f91e556a4c009ff317109d8e3bc2bfb62aaf6f4807",
+      "upstream_sha256": "e9c518f80cfad97b7b16d4f91e556a4c009ff317109d8e3bc2bfb62aaf6f4807",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/sniffer.rs",
+      "upstream_path": "crates/client-core/src/sniffer.rs",
+      "sha256": "ec7e471f6a406527092dd75133ec6b062aff56a667e6e8c7d491aeb7ca9af889",
+      "upstream_sha256": "ec7e471f6a406527092dd75133ec6b062aff56a667e6e8c7d491aeb7ca9af889",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/socks5.rs",
+      "upstream_path": "crates/client-core/src/socks5.rs",
+      "sha256": "ad8d0a9a51e86625e688b2a161151a71ead46426a516676d3b76f605e6a7bda7",
+      "upstream_sha256": "ad8d0a9a51e86625e688b2a161151a71ead46426a516676d3b76f605e6a7bda7",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/sysproxy.rs",
+      "upstream_path": "crates/client-core/src/sysproxy.rs",
+      "sha256": "3161acbe5a10e0e133c2e765f7940e5cf02f1888425c62d812c07f215b061e7d",
+      "upstream_sha256": "3161acbe5a10e0e133c2e765f7940e5cf02f1888425c62d812c07f215b061e7d",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/tracker.rs",
+      "upstream_path": "crates/client-core/src/tracker.rs",
+      "sha256": "4361a4c190d9be91e2ae855c99b199d493363ade747c254f7297f2cb6c09b86e",
+      "upstream_sha256": "4361a4c190d9be91e2ae855c99b199d493363ade747c254f7297f2cb6c09b86e",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/tun/adapter.rs",
+      "upstream_path": "crates/client-core/src/tun/adapter.rs",
+      "sha256": "440f2fe26786c93f5c53862c24e20d97602b6077ec38bb6003aad6f2838cf90b",
+      "upstream_sha256": "440f2fe26786c93f5c53862c24e20d97602b6077ec38bb6003aad6f2838cf90b",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/tun/device.rs",
+      "upstream_path": "crates/client-core/src/tun/device.rs",
+      "sha256": "edbae14355bfcce227764126b44177aaa7e51ce0e907919b3ef84a1ee312e102",
+      "upstream_sha256": "edbae14355bfcce227764126b44177aaa7e51ce0e907919b3ef84a1ee312e102",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/tun/device_fd.rs",
+      "upstream_path": "crates/client-core/src/tun/device_fd.rs",
+      "sha256": "ddce39d2aa726f353b6c6fba0dcf7e0de911ddf4f23f5f85bef5fefff9c2dde1",
+      "upstream_sha256": "ddce39d2aa726f353b6c6fba0dcf7e0de911ddf4f23f5f85bef5fefff9c2dde1",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/tun/dns_cache.rs",
+      "upstream_path": "crates/client-core/src/tun/dns_cache.rs",
+      "sha256": "c6f0f44e2ad768870d24164661357ce116c3d191629f7c4e5339ec969244715d",
+      "upstream_sha256": "c6f0f44e2ad768870d24164661357ce116c3d191629f7c4e5339ec969244715d",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/tun/flow.rs",
+      "upstream_path": "crates/client-core/src/tun/flow.rs",
+      "sha256": "8644bf5cb139d57ba26befeb919b7d547d98d6276af524e53f8fce470497f400",
+      "upstream_sha256": "8644bf5cb139d57ba26befeb919b7d547d98d6276af524e53f8fce470497f400",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/tun/mod.rs",
+      "upstream_path": "crates/client-core/src/tun/mod.rs",
+      "sha256": "a0de909bb9b33934962978fd10ee1fc18505dc09ae53a9a6e7ddb219ff34b94b",
+      "upstream_sha256": "67bfce06dc5d3bddd731cff1df8afd7c32d96cdce4b1085fe3e423fea06e8c8f",
+      "status": "whitelist",
+      "reason": "Android rx poll/eventfd 唤醒句柄与 reset_network/Drop 兜底（92509db 已含 device_fd 本体，mod.rs 仍有本地衔接差异）。"
+    },
+    {
+      "path": "rust/core/src/tun/netcfg.rs",
+      "upstream_path": "crates/client-core/src/tun/netcfg.rs",
+      "sha256": "ceb90e907353b243cfdfadc148beff344285934147a425e1ecb9917cb11c4cce",
+      "upstream_sha256": "ceb90e907353b243cfdfadc148beff344285934147a425e1ecb9917cb11c4cce",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/tun/netcfg_android.rs",
+      "upstream_path": "crates/client-core/src/tun/netcfg_android.rs",
+      "sha256": "82c4978d8780406d01a51fde38895bcb5b4170bc143c61f19568ba8aad715b2d",
+      "upstream_sha256": "82c4978d8780406d01a51fde38895bcb5b4170bc143c61f19568ba8aad715b2d",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/tun/stack.rs",
+      "upstream_path": "crates/client-core/src/tun/stack.rs",
+      "sha256": "4ecc321650ee4bad3d6e547ef21d8cfc0d7440f14a219b2d0362777ee6f86336",
+      "upstream_sha256": "4ecc321650ee4bad3d6e547ef21d8cfc0d7440f14a219b2d0362777ee6f86336",
+      "status": "same"
+    },
+    {
+      "path": "rust/core/src/udp.rs",
+      "upstream_path": "crates/client-core/src/udp.rs",
+      "sha256": "9cdaa482b947eb0b7f5f25c66536b6f4fe99ef1b5ed20041875b346f3970a74d",
+      "upstream_sha256": "9cdaa482b947eb0b7f5f25c66536b6f4fe99ef1b5ed20041875b346f3970a74d",
+      "status": "same"
+    },
+    {
+      "path": "rust/tls-boring-sys/Cargo.toml",
+      "upstream_path": "crates/tls-boring-sys/Cargo.toml",
+      "sha256": "294c642ed99ff2d1f81f7ccc3a9254808e8f5e0bf1dd740cccb3ce92e1e190d6",
+      "upstream_sha256": "294c642ed99ff2d1f81f7ccc3a9254808e8f5e0bf1dd740cccb3ce92e1e190d6",
+      "status": "same"
+    },
+    {
+      "path": "rust/tls-boring-sys/build.rs",
+      "upstream_path": "crates/tls-boring-sys/build.rs",
+      "sha256": "ad179b9eb6433ab15708a51bec196cef11442220ee612863a1c06727a1241e62",
+      "upstream_sha256": "9117a19936616861edc6fd7fbd293ee947e9402bb0d0fbf73a5ddddc6bf318c6",
+      "status": "whitelist",
+      "reason": "Android x86_64 目标映射（BoringSSL 预编译库路径）；上游仅 Windows/Linux 构建。"
+    },
+    {
+      "path": "rust/tls-boring-sys/src/lib.rs",
+      "upstream_path": "crates/tls-boring-sys/src/lib.rs",
+      "sha256": "1262225d5f4cdf67358617674aefc10e1de990e5724aab6c7d8df88c3a66d8f4",
+      "upstream_sha256": "1262225d5f4cdf67358617674aefc10e1de990e5724aab6c7d8df88c3a66d8f4",
+      "status": "same"
+    },
+    {
+      "path": "rust/tls-boring/Cargo.toml",
+      "upstream_path": "crates/tls-boring/Cargo.toml",
+      "sha256": "c52d7d73c6dcc7d3a3d7f38dc2654ac3a2557f66d29436cc910efee12ed2fdde",
+      "upstream_sha256": "c52d7d73c6dcc7d3a3d7f38dc2654ac3a2557f66d29436cc910efee12ed2fdde",
+      "status": "same"
+    },
+    {
+      "path": "rust/tls-boring/examples/clienthello.rs",
+      "upstream_path": "crates/tls-boring/examples/clienthello.rs",
+      "sha256": "3deb654a856f050df6ff26698e6f3c5b774460a7dc7ebd23429a7a157a29c238",
+      "upstream_sha256": "3deb654a856f050df6ff26698e6f3c5b774460a7dc7ebd23429a7a157a29c238",
+      "status": "same"
+    },
+    {
+      "path": "rust/tls-boring/src/lib.rs",
+      "upstream_path": "crates/tls-boring/src/lib.rs",
+      "sha256": "63a226d94f7ce769ab5ff4ba791772122cab65c29c1258bbe6710b0034c42fa7",
+      "upstream_sha256": "63a226d94f7ce769ab5ff4ba791772122cab65c29c1258bbe6710b0034c42fa7",
+      "status": "same"
+    },
+    {
+      "path": "rust/tls-boring/src/stream.rs",
+      "upstream_path": "crates/tls-boring/src/stream.rs",
+      "sha256": "d23d2d4fefc47d9f356f8a871de4003c0cbfb58beb520084a717de63be398580",
+      "upstream_sha256": "d23d2d4fefc47d9f356f8a871de4003c0cbfb58beb520084a717de63be398580",
+      "status": "same"
+    },
+    {
+      "path": "rust/tls-boring/tests/handshake.rs",
+      "upstream_path": "crates/tls-boring/tests/handshake.rs",
+      "sha256": "cd64e92fe1570bf8e3880d851df48f5921e6cc08265e8a22a50b0b49f3c272cc",
+      "upstream_sha256": "cd64e92fe1570bf8e3880d851df48f5921e6cc08265e8a22a50b0b49f3c272cc",
+      "status": "same"
+    }
+  ]
+}

@@ -1,0 +1,866 @@
+# Android 更新链发布工作流（W4，设计 设计文档 §5）
+#
+# 触发：
+#   - push tag v*：完整发布（签名/双源发布/raw 清单/标 latest/post-publish 复验）
+#   - workflow_dispatch：dry-run，只 build/gate（不进入 `release` 环境、不读任何 secrets；
+#     即使 dispatch 在 tag ref 上，也按 dry-run 处理）
+# 作业顺序：verify-version → build-core → build-panel → build-app → sign-apk → gate
+#   → sign-manifest → verify-signed-manifest → publish-assets(Gitee→GitHub prerelease)
+#   → update-raw-manifest(Gitee raw→GitHub raw) → publish-github-release(latest) → post-publish-verify
+#
+# 安全约束：
+#   - secrets 仅 environment `release`（禁 repo-level secret；本工作流不引用任何非环境 secret）；
+#   - GITHUB_TOKEN 仅 contents:read；跨仓写入只用 RELEASE_REPO_TOKEN（fine-grained contents:write）
+#     与 GITEE_TOKEN；日志不打印 URL/token/私钥（脚本统一只输出源名/HTTP 码/公开字段）；
+#   - Actions 全部固定到 2026-12-08 最新稳定版 commit SHA（见每个 uses 行注释）；
+#   - fail-closed：版本/标签不一致、secret 缺失、门禁失败、未验签、任一源未校验、raw 失败均不发布。
+# 保护：源仓公开（GPLv3）；environment `release` required reviewers=owner；
+#   tag ruleset `protect-release-tags`（refs/tags/v*，deletion/non_fast_forward）。
+
+name: Android release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  JAVA_VERSION: "21"
+  NDK_VERSION: "r30"
+  MANIFEST_PATH: "updater/android/latest.json"
+
+jobs:
+  verify-version:
+    name: Verify tag/version vars
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      version_code: ${{ steps.check.outputs.version_code }}
+      tag: ${{ steps.check.outputs.tag }}
+      min_sdk: ${{ steps.check.outputs.min_sdk }}
+      public_key_hex: ${{ steps.check.outputs.public_key_hex }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check tag, gradle version and required vars
+        id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          UPDATE_PUBLIC_KEY_HEX: ${{ vars.UPDATE_PUBLIC_KEY_HEX }}
+          PINNED_CERT_SHA256: ${{ vars.PINNED_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          fail() { echo "verify-version: FAIL: $*" >&2; exit 1; }
+
+          GRADLE_NAME=$(sed -n 's/^val fallbackVersionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          GRADLE_CODE=$(sed -n 's/^val fallbackVersionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts | head -1)
+          MIN_SDK=$(sed -n 's/^minSdk = "\([0-9]*\)".*/\1/p' gradle/libs.versions.toml | head -1)
+          [ -n "$GRADLE_NAME" ] || fail "cannot read fallbackVersionName from app/build.gradle.kts"
+          [ -n "$GRADLE_CODE" ] || fail "cannot read fallbackVersionCode from app/build.gradle.kts"
+          [ -n "$MIN_SDK" ] || fail "cannot read minSdk from gradle/libs.versions.toml"
+
+          VERSION=""
+          VERSION_CODE=""
+          TAG=""
+          if [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+            if ! [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)([A-Za-z0-9.-]*)$ ]]; then
+              fail "tag must match vMAJOR.MINOR.PATCH[-PRE]: $TAG"
+            fi
+            major=$((10#${BASH_REMATCH[1]}))
+            minor=$((10#${BASH_REMATCH[2]}))
+            patch=$((10#${BASH_REMATCH[3]}))
+            SUFFIX="${BASH_REMATCH[4]}"
+            if [ -n "$SUFFIX" ] && [ "${SUFFIX:0:1}" != "-" ]; then SUFFIX="-$SUFFIX"; fi
+            VERSION="${major}.${minor}.${patch}${SUFFIX}"
+            VERSION_CODE=$((major * 10000 + minor * 100 + patch))
+            [ "$VERSION" = "$GRADLE_NAME" ] || fail "tag version $VERSION != app versionName $GRADLE_NAME"
+            [ "$VERSION_CODE" = "$GRADLE_CODE" ] || fail "tag versionCode $VERSION_CODE != app versionCode $GRADLE_CODE"
+            [ "$VERSION_CODE" -gt 0 ] || fail "versionCode must be positive"
+
+            # 发布路径必需的仓库 vars（缺失即 fail-closed；dry-run 不要求）。
+            printf '%s' "${UPDATE_PUBLIC_KEY_HEX:-}" | grep -Eq '^[0-9a-fA-F]{64}$' || fail "vars.UPDATE_PUBLIC_KEY_HEX must be 32-byte hex"
+            printf '%s' "${PINNED_CERT_SHA256:-}" | grep -Eq '^[0-9a-fA-F]{64}$' || fail "vars.PINNED_CERT_SHA256 must be 64-hex (release cert pin)"
+            echo "verify-version: release mode tag=$TAG version=$VERSION versionCode=$VERSION_CODE minSdk=$MIN_SDK"
+          else
+            VERSION="$GRADLE_NAME"
+            VERSION_CODE="$GRADLE_CODE"
+            echo "verify-version: dry-run mode version=$VERSION versionCode=$VERSION_CODE minSdk=$MIN_SDK (no secrets)"
+            if printf '%s' "${UPDATE_PUBLIC_KEY_HEX:-}" | grep -Eq '^[0-9a-fA-F]{64}$'; then
+              echo "verify-version: using vars.UPDATE_PUBLIC_KEY_HEX"
+            else
+              echo "verify-version: vars.UPDATE_PUBLIC_KEY_HEX missing; gradle fallback key will be used"
+              UPDATE_PUBLIC_KEY_HEX=""
+            fi
+          fi
+
+          {
+            echo "version=$VERSION"
+            echo "version_code=$VERSION_CODE"
+            echo "tag=$TAG"
+            echo "min_sdk=$MIN_SDK"
+            echo "public_key_hex=${UPDATE_PUBLIC_KEY_HEX:-}"
+          } >> "$GITHUB_OUTPUT"
+
+  build-boringssl:
+    name: Build BoringSSL static libs (pinned source + cache)
+    needs: verify-version
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Android NDK r30 (30.0.16248370)
+        id: ndk
+        uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1.6.0
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          link-to-sdk: true
+
+      - name: Read BoringSSL pin
+        id: pin
+        run: |
+          set -euo pipefail
+          commit="$(sed -n 's/^bssl_commit=//p' scripts/boringssl-source.pin | head -1)"
+          [ -n "$commit" ] || { echo "missing bssl_commit pin" >&2; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Cache BoringSSL libs
+        id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: third_party/boringssl
+          key: boringssl-${{ steps.pin.outputs.commit }}-${{ env.NDK_VERSION }}-v1
+
+      - name: Build BoringSSL from pinned source (cache miss)
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          BSSL_COMMIT: ${{ steps.pin.outputs.commit }}
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/bssl-src"
+          rm -rf "$src"; mkdir -p "$src"
+          git -C "$src" init -q
+          git -C "$src" remote add origin https://boringssl.googlesource.com/boringssl.git
+          git -C "$src" fetch --depth 1 origin "$BSSL_COMMIT" || git -C "$src" fetch origin
+          git -C "$src" checkout -q "$BSSL_COMMIT"
+          bash scripts/build-boringssl-android.sh --ndk "$ANDROID_NDK_HOME" --bssl-src "$src" --abi arm64-v8a
+          bash scripts/build-boringssl-android.sh --ndk "$ANDROID_NDK_HOME" --bssl-src "$src" --abi x86_64
+
+      - name: Upload BoringSSL libs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: boringssl-libs
+          path: third_party/boringssl
+          if-no-files-found: error
+
+  build-core:
+    name: Build update JNI + sign tool
+    needs: verify-version
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Rust (stable + Android targets)
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch @ 2026-12-08
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Setup Android NDK r30 (30.0.16248370)
+        id: ndk
+        uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1.6.0
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          link-to-sdk: true
+
+      - name: Install cargo-ndk 4.1.2
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: Build update-verify JNI (arm64-v8a + x86_64)
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          (cd rust && cargo ndk -t x86_64 -t arm64-v8a -o ../core-android/src/main/jniLibs \
+            build --release -p mclash-update-verify)
+          ls -l core-android/src/main/jniLibs/*/libmclash_update.so
+
+      - name: Build manifest sign/verify tool (host)
+        run: cargo build --release -p mclash-update-verify --bin mclash-update-sign --manifest-path rust/Cargo.toml
+
+      - name: Upload core JNI
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: core-jni
+          path: core-android/src/main/jniLibs
+          if-no-files-found: error
+
+      - name: Upload sign tool
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: update-sign-tool
+          path: rust/target/release/mclash-update-sign
+          if-no-files-found: error
+
+  build-panel-tag:
+    name: Build native JNI (core+panel, release env secret)
+    needs: [verify-version, build-boringssl]
+    # 仅 push tag：真实 PANEL_SECRET 只存在于 environment `release`。
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    environment:
+      name: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download BoringSSL libs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: boringssl-libs
+          path: third_party/boringssl
+
+      - name: Setup Rust (stable + Android targets)
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch @ 2026-12-08
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Setup Android NDK r30 (30.0.16248370)
+        id: ndk
+        uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1.6.0
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          link-to-sdk: true
+
+      - name: Install cargo-ndk 4.1.2
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: Build panel JNI via 600 temp secret file
+        env:
+          PANEL_SECRET: ${{ secrets.PANEL_SECRET }}
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          [ -n "${PANEL_SECRET:-}" ] || { echo "PANEL_SECRET is required for release builds"; exit 1; }
+          bash scripts/ci/with-panel-secret.sh --build --build-core --allow-shared-host --ndk "$ANDROID_NDK_HOME"
+
+      - name: Upload panel JNI
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: panel-jni
+          path: core-android/src/main/jniLibs
+          if-no-files-found: error
+
+  build-panel-dry:
+    name: Build native JNI (core+panel, dry-run dummy secret)
+    needs: [verify-version, build-boringssl]
+    # dry-run 不读 secrets：使用一次性 TEST-ONLY 假值仅用于编译，产物绝不发布。
+    if: github.event_name != 'push' || github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download BoringSSL libs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: boringssl-libs
+          path: third_party/boringssl
+
+      - name: Setup Rust (stable + Android targets)
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch @ 2026-12-08
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Setup Android NDK r30 (30.0.16248370)
+        id: ndk
+        uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1.6.0
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          link-to-sdk: true
+
+      - name: Install cargo-ndk 4.1.2
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: Build panel JNI (dummy secret, never published)
+        env:
+          PANEL_SECRET: dry-run-${{ github.run_id }}-TEST-ONLY-not-a-credential
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          echo "build-panel-dry: using TEST-ONLY dummy secret (not a credential; artifact not published)"
+          bash scripts/ci/with-panel-secret.sh --build --build-core --allow-shared-host --ndk "$ANDROID_NDK_HOME"
+
+      - name: Upload panel JNI
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: panel-jni
+          path: core-android/src/main/jniLibs
+          if-no-files-found: error
+
+  build-app:
+    name: Assemble unsigned release APK
+    needs: [verify-version, build-core, build-panel-tag, build-panel-dry]
+    if: always() && needs.verify-version.result == 'success' && needs.build-core.result == 'success' && (needs.build-panel-tag.result == 'success' || needs.build-panel-dry.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Download core JNI
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: core-jni
+          path: core-android/src/main/jniLibs
+
+      - name: Download panel JNI
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: panel-jni
+          path: core-android/src/main/jniLibs
+
+      - name: Gradle assembleRelease + lintRelease (unsigned)
+        env:
+          VERSION: ${{ needs.verify-version.outputs.version }}
+          VERSION_CODE: ${{ needs.verify-version.outputs.version_code }}
+          UPDATE_PUBLIC_KEY_HEX: ${{ needs.verify-version.outputs.public_key_hex }}
+          PINNED_CERT_SHA256: ${{ vars.PINNED_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          # CI 不提供 keystore：确保不存在，产物必须是 app-release-unsigned.apk。
+          rm -f keystore.properties
+          args=(:app:assembleRelease :app:lintRelease --no-configuration-cache
+            "-PmclashVersionCode=$VERSION_CODE" "-PmclashVersionName=$VERSION")
+          if [ -n "$UPDATE_PUBLIC_KEY_HEX" ]; then
+            args+=("-PmclashUpdatePublicKeyHex=$UPDATE_PUBLIC_KEY_HEX")
+          fi
+          if [ -n "$PINNED_CERT_SHA256" ]; then
+            args+=("-PmclashUpdatePinnedCertSha256=$PINNED_CERT_SHA256")
+          fi
+          ./gradlew "${args[@]}"
+          ls -l app/build/outputs/apk/release/
+
+      - name: Upload unsigned APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-release-unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+
+  sign-apk:
+    name: Sign APK (release env)
+    needs: [build-app, verify-version]
+    if: always() && github.event_name == 'push' && github.ref_type == 'tag'
+    environment:
+      name: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Verify prerequisites
+        run: |
+          set -euo pipefail
+          ok=1
+          for r in "${{ needs.build-app.result }}" "${{ needs.verify-version.result }}"; do
+            if [ "$r" != "success" ]; then echo "prerequisite not successful: $r"; ok=0; fi
+          done
+          [ "$ok" = 1 ]
+
+      - name: Download unsigned APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-release-unsigned
+          path: ci/unsigned
+
+      - name: zipalign + apksigner (V2/V3) with release keystore
+        env:
+          VERSION: ${{ needs.verify-version.outputs.version }}
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for name in ANDROID_KEYSTORE_B64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            [ -n "${!name:-}" ] || { echo "sign-apk: required secret $name is missing (value not printed)"; exit 1; }
+          done
+          work="$RUNNER_TEMP/sign-apk"
+          mkdir -p "$work" dist
+          KS="$work/release.jks"
+          trap 'rm -f "$KS" "$work/aligned.apk"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$KS"
+          [ -s "$KS" ] || { echo "sign-apk: keystore decode failed"; exit 1; }
+
+          BT=$(ls -d "${ANDROID_HOME:?}/build-tools/"* 2>/dev/null | sort -V | tail -1)
+          [ -n "$BT" ] && [ -x "$BT/zipalign" ] && [ -x "$BT/apksigner" ] || { echo "sign-apk: build-tools missing"; exit 1; }
+
+          "$BT/zipalign" -f -P 16 4 ci/unsigned/app-release-unsigned.apk "$work/aligned.apk"
+          "$BT/apksigner" sign \
+            --ks "$KS" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --v2-signing-enabled true --v3-signing-enabled true \
+            --out "dist/MClash-$VERSION.apk" "$work/aligned.apk"
+          "$BT/apksigner" verify --print-certs "dist/MClash-$VERSION.apk" > /dev/null
+          sha256sum "dist/MClash-$VERSION.apk"
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-release-signed
+          path: dist/MClash-*.apk
+          if-no-files-found: error
+
+  gate:
+    name: Release gate (dual ABI/16KB/zipalign/cert pin/secret scan)
+    needs: [build-app, sign-apk, verify-version]
+    if: always() && needs.build-app.result == 'success' && (github.event_name != 'push' || github.ref_type != 'tag' || needs.sign-apk.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download signed APK
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-release-signed
+          path: ci/signed
+
+      - name: Download unsigned APK (dry-run)
+        if: github.event_name != 'push' || github.ref_type != 'tag'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-release-unsigned
+          path: ci/unsigned
+
+      - name: Select APK and run gate
+        env:
+          VERSION: ${{ needs.verify-version.outputs.version }}
+          PINNED_CERT_SHA256: ${{ vars.PINNED_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            APK="ci/signed/MClash-$VERSION.apk"
+            [ -n "$PINNED_CERT_SHA256" ] || { echo "gate: PINNED_CERT_SHA256 missing"; exit 1; }
+            bash scripts/release-check.sh --expected-cert-sha256 "$PINNED_CERT_SHA256" "$APK"
+            bash scripts/verify-panel-artifact.sh --apk "$APK"
+            echo "APK_FILE=$APK" >> "$GITHUB_ENV"
+          else
+            APK="ci/unsigned/app-release-unsigned.apk"
+            bash scripts/release-check.sh --dry-run-static "$APK"
+            echo "APK_FILE=$APK" >> "$GITHUB_ENV"
+          fi
+
+      - name: Secret scan (repository)
+        run: bash scripts/ci/secret-scan.sh --repo
+
+      - name: Verify client-core UPSTREAM pin
+        run: bash scripts/check-upstream-pin.sh
+
+      - name: Secret scan (APK payload)
+        run: bash scripts/ci/secret-scan.sh --apk "$APK_FILE"
+
+  sign-manifest:
+    name: Sign update manifest (release env, Ed25519)
+    needs: [gate, verify-version]
+    if: always() && github.event_name == 'push' && github.ref_type == 'tag'
+    environment:
+      name: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Verify prerequisites
+        run: |
+          set -euo pipefail
+          ok=1
+          for r in "${{ needs.gate.result }}" "${{ needs.verify-version.result }}"; do
+            if [ "$r" != "success" ]; then echo "prerequisite not successful: $r"; ok=0; fi
+          done
+          [ "$ok" = 1 ]
+
+      - name: Download signed APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-release-signed
+          path: ci/signed
+
+      - name: Download sign tool
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: update-sign-tool
+          path: ci/bin
+
+      - name: Sign schema2 manifest with UPDATE_SIGNING_KEY
+        env:
+          VERSION: ${{ needs.verify-version.outputs.version }}
+          VERSION_CODE: ${{ needs.verify-version.outputs.version_code }}
+          MIN_SDK: ${{ needs.verify-version.outputs.min_sdk }}
+          TAG: ${{ needs.verify-version.outputs.tag }}
+          GITEE_OWNER: ${{ vars.GITEE_OWNER }}
+          GITEE_REPO: ${{ vars.GITEE_REPO }}
+          PUBLIC_REPO: ${{ vars.PUBLIC_REPO }}
+          UPDATE_PUBLIC_KEY_HEX: ${{ vars.UPDATE_PUBLIC_KEY_HEX }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "${UPDATE_SIGNING_KEY:-}" ] || { echo "sign-manifest: UPDATE_SIGNING_KEY missing (value not printed)"; exit 1; }
+          chmod +x ci/bin/mclash-update-sign
+          APK="ci/signed/MClash-$VERSION.apk"
+          [ -f "$APK" ] || { echo "sign-manifest: signed APK missing"; exit 1; }
+          SIZE=$(stat -c '%s' "$APK")
+          SHA=$(sha256sum "$APK" | awk '{print $1}')
+          mkdir -p updater/android
+          ci/bin/mclash-update-sign sign \
+            --out "$MANIFEST_PATH" \
+            --version "$VERSION" --version-code "$VERSION_CODE" --min-sdk "$MIN_SDK" \
+            --size "$SIZE" --sha256 "$SHA" \
+            --url-gitee "https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}/releases/download/${TAG}/MClash-${VERSION}.apk" \
+            --url-github "https://github.com/${PUBLIC_REPO}/releases/download/${TAG}/MClash-${VERSION}.apk" \
+            --notes "MClash Android ${VERSION}" \
+            --public-key-hex "$UPDATE_PUBLIC_KEY_HEX"
+          ci/bin/mclash-update-sign verify --manifest "$MANIFEST_PATH" \
+            --public-key-hex "$UPDATE_PUBLIC_KEY_HEX" \
+            --expect-version "$VERSION" --expect-version-code "$VERSION_CODE" \
+            --expect-sha256 "$SHA" --expect-size "$SIZE"
+
+      - name: Upload signed manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-manifest
+          path: updater/android/latest.json
+          if-no-files-found: error
+
+  verify-signed-manifest:
+    name: Verify signed manifest vs APK (built-in pubkey)
+    needs: [sign-manifest, sign-apk, verify-version]
+    if: always() && github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Verify prerequisites
+        run: |
+          set -euo pipefail
+          ok=1
+          for r in "${{ needs.sign-manifest.result }}" "${{ needs.sign-apk.result }}" "${{ needs.verify-version.result }}"; do
+            if [ "$r" != "success" ]; then echo "prerequisite not successful: $r"; ok=0; fi
+          done
+          [ "$ok" = 1 ]
+
+      - name: Checkout (CI scripts only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download signed APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-release-signed
+          path: ci/signed
+
+      - name: Download signed manifest
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-manifest
+          path: ci/manifest
+
+      - name: Download sign tool
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: update-sign-tool
+          path: ci/bin
+
+      - name: Verify signature + APK identity equality
+        env:
+          VERSION: ${{ needs.verify-version.outputs.version }}
+          VERSION_CODE: ${{ needs.verify-version.outputs.version_code }}
+          UPDATE_PUBLIC_KEY_HEX: ${{ vars.UPDATE_PUBLIC_KEY_HEX }}
+        run: |
+          set -euo pipefail
+          chmod +x ci/bin/mclash-update-sign
+          bash scripts/ci/manifest-apk-check.sh \
+            --manifest ci/manifest/latest.json \
+            --apk "ci/signed/MClash-$VERSION.apk" \
+            --tool ci/bin/mclash-update-sign \
+            --public-key-hex "$UPDATE_PUBLIC_KEY_HEX" \
+            --expect-version "$VERSION" --expect-version-code "$VERSION_CODE"
+
+  publish-assets:
+    name: Publish APKs (Gitee first, GitHub prerelease second)
+    needs: [verify-signed-manifest, gate, verify-version]
+    if: always() && github.event_name == 'push' && github.ref_type == 'tag'
+    environment:
+      name: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Verify prerequisites
+        run: |
+          set -euo pipefail
+          ok=1
+          for r in "${{ needs.verify-signed-manifest.result }}" "${{ needs.gate.result }}"; do
+            if [ "$r" != "success" ]; then echo "prerequisite not successful: $r"; ok=0; fi
+          done
+          [ "$ok" = 1 ]
+
+      - name: Checkout (CI scripts only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download signed APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-release-signed
+          path: ci/signed
+
+      - name: Download signed manifest
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-manifest
+          path: ci/manifest
+
+      - name: Prepare asset metadata
+        env:
+          VERSION: ${{ needs.verify-version.outputs.version }}
+          VERSION_CODE: ${{ needs.verify-version.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          APK="ci/signed/MClash-$VERSION.apk"
+          [ -f "$APK" ] || { echo "publish-assets: signed APK missing"; exit 1; }
+          SHA=$(sha256sum "$APK" | awk '{print $1}')
+          SIZE=$(stat -c '%s' "$APK")
+          MANIFEST_SHA=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["sha256"])' ci/manifest/latest.json)
+          MANIFEST_SIZE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["size"])' ci/manifest/latest.json)
+          [ "$SHA" = "$MANIFEST_SHA" ] || { echo "publish-assets: APK sha256 != signed manifest"; exit 1; }
+          [ "$SIZE" = "$MANIFEST_SIZE" ] || { echo "publish-assets: APK size != signed manifest"; exit 1; }
+          {
+            echo "APK_SHA=$SHA"
+            echo "APK_SIZE=$SIZE"
+            echo "ASSET_NAME=MClash-$VERSION.apk"
+            printf 'RELEASE_BODY<<EOF\nMClash Android %s（versionCode %s）\n\nAPK: MClash-%s.apk\nSHA-256: %s\n更新清单（Ed25519 签名）: %s\nEOF\n' \
+              "$VERSION" "$VERSION_CODE" "$VERSION" "$SHA" "updater/android/latest.json"
+          } >> "$GITHUB_ENV"
+
+      - name: Publish Gitee release asset first and verify
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_OWNER: ${{ vars.GITEE_OWNER }}
+          GITEE_REPO: ${{ vars.GITEE_REPO }}
+          VERSION: ${{ needs.verify-version.outputs.version }}
+          TAG: ${{ needs.verify-version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          bash scripts/ci/gitee-release.sh ensure-release \
+            --tag "$TAG" --name "MClash $VERSION" --body "$RELEASE_BODY" --target main
+          bash scripts/ci/gitee-release.sh upload-asset --tag "$TAG" --file "ci/signed/MClash-$VERSION.apk"
+          bash scripts/ci/gitee-release.sh verify-asset --tag "$TAG" --name "$ASSET_NAME" \
+            --sha256 "$APK_SHA" --size "$APK_SIZE" --retries 6 --delete-on-fail
+
+      - name: Publish GitHub prerelease asset second and verify
+        env:
+          RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+          PUBLIC_REPO: ${{ vars.PUBLIC_REPO }}
+          VERSION: ${{ needs.verify-version.outputs.version }}
+          TAG: ${{ needs.verify-version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          bash scripts/ci/github-release.sh ensure-prerelease \
+            --tag "$TAG" --name "MClash $VERSION" --body "$RELEASE_BODY"
+          bash scripts/ci/github-release.sh upload-asset --tag "$TAG" --file "ci/signed/MClash-$VERSION.apk"
+          bash scripts/ci/github-release.sh verify-asset --tag "$TAG" --name "$ASSET_NAME" \
+            --sha256 "$APK_SHA" --size "$APK_SIZE" --retries 6 --delete-on-fail
+
+  update-raw-manifest:
+    name: Update raw manifests (Gitee first, GitHub second)
+    needs: [publish-assets, verify-version]
+    if: always() && github.event_name == 'push' && github.ref_type == 'tag'
+    environment:
+      name: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Verify prerequisites
+        run: |
+          set -euo pipefail
+          ok=1
+          for r in "${{ needs.publish-assets.result }}"; do
+            if [ "$r" != "success" ]; then echo "prerequisite not successful: $r"; ok=0; fi
+          done
+          [ "$ok" = 1 ]
+
+      - name: Checkout (CI scripts only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download signed manifest
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-manifest
+          path: ci/manifest
+
+      - name: Download sign tool
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: update-sign-tool
+          path: ci/bin
+
+      - name: Update raw manifests with rollback + one retry
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_OWNER: ${{ vars.GITEE_OWNER }}
+          GITEE_REPO: ${{ vars.GITEE_REPO }}
+          RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+          PUBLIC_REPO: ${{ vars.PUBLIC_REPO }}
+          UPDATE_PUBLIC_KEY_HEX: ${{ vars.UPDATE_PUBLIC_KEY_HEX }}
+          VERSION: ${{ needs.verify-version.outputs.version }}
+        run: |
+          set -euo pipefail
+          chmod +x ci/bin/mclash-update-sign
+          bash scripts/ci/update-raw-manifests.sh \
+            --manifest ci/manifest/latest.json \
+            --tool ci/bin/mclash-update-sign \
+            --public-key-hex "$UPDATE_PUBLIC_KEY_HEX" \
+            --gitee-raw-url "https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}/raw/main/updater/android/latest.json" \
+            --github-raw-url "https://raw.githubusercontent.com/${PUBLIC_REPO}/main/updater/android/latest.json" \
+            --backup-dir "ci-evidence/raw-manifest-backup" \
+            --commit-message "ci: publish Android updater manifest $VERSION"
+
+      - name: Upload old-manifest backup (evidence, always)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: raw-manifest-backup
+          path: ci-evidence/raw-manifest-backup
+          if-no-files-found: warn
+
+  publish-github-release:
+    name: Mark GitHub release latest
+    needs: [update-raw-manifest, verify-version]
+    if: always() && github.event_name == 'push' && github.ref_type == 'tag'
+    environment:
+      name: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify prerequisites
+        run: |
+          set -euo pipefail
+          ok=1
+          for r in "${{ needs.update-raw-manifest.result }}"; do
+            if [ "$r" != "success" ]; then echo "prerequisite not successful: $r"; ok=0; fi
+          done
+          [ "$ok" = 1 ]
+
+      - name: Checkout (CI scripts only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Finalize GitHub release (prerelease=false, make_latest=true)
+        env:
+          RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+          PUBLIC_REPO: ${{ vars.PUBLIC_REPO }}
+          VERSION: ${{ needs.verify-version.outputs.version }}
+          VERSION_CODE: ${{ needs.verify-version.outputs.version_code }}
+          TAG: ${{ needs.verify-version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          BODY="MClash Android ${VERSION}（versionCode ${VERSION_CODE}）。APK 与 updater/android/latest.json 已通过 Gitee→GitHub 双源校验。"
+          bash scripts/ci/github-release.sh finalize --tag "$TAG" --name "MClash $VERSION" --body "$BODY"
+
+  post-publish-verify:
+    name: Post-publish verify (clean runner)
+    needs: [publish-github-release, verify-version]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.publish-github-release.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout (CI scripts only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download sign tool
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: update-sign-tool
+          path: ci/bin
+
+      - name: Verify both sources end-to-end
+        env:
+          VERSION: ${{ needs.verify-version.outputs.version }}
+          VERSION_CODE: ${{ needs.verify-version.outputs.version_code }}
+          TAG: ${{ needs.verify-version.outputs.tag }}
+          UPDATE_PUBLIC_KEY_HEX: ${{ vars.UPDATE_PUBLIC_KEY_HEX }}
+          GITEE_OWNER: ${{ vars.GITEE_OWNER }}
+          GITEE_REPO: ${{ vars.GITEE_REPO }}
+          PUBLIC_REPO: ${{ vars.PUBLIC_REPO }}
+        run: |
+          set -euo pipefail
+          chmod +x ci/bin/mclash-update-sign
+          bash scripts/ci/post-publish-verify.sh \
+            --tool ci/bin/mclash-update-sign \
+            --public-key-hex "$UPDATE_PUBLIC_KEY_HEX" \
+            --tag "$TAG" --version "$VERSION" --version-code "$VERSION_CODE" \
+            --gitee-raw-url "https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}/raw/main/updater/android/latest.json" \
+            --github-raw-url "https://raw.githubusercontent.com/${PUBLIC_REPO}/main/updater/android/latest.json" \
+            --gitee-apk-url "https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}/releases/download/${TAG}/MClash-${VERSION}.apk" \
+            --github-apk-url "https://github.com/${PUBLIC_REPO}/releases/download/${TAG}/MClash-${VERSION}.apk" \
+            --public-repo "$PUBLIC_REPO" --gitee-owner "$GITEE_OWNER" --gitee-repo "$GITEE_REPO"

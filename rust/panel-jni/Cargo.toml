@@ -1,0 +1,23 @@
+[package]
+name = "mclash-panel-jni"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+
+[lib]
+name = "mclash_panel"
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = "0.21"
+serde_json = "1"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync"] }
+client-panel = { path = "../client-panel" }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "charset", "http2"] }
+serde_yaml_ng = "0.10"
+webpki-roots = "1.0.12"
+rustls = { version = "0.23.46", default-features = false, features = ["std", "tls12", "ring", "logging"] }
+
+[lints.rust]
+unsafe_code = "allow"

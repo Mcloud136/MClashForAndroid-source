@@ -1,0 +1,31 @@
+Mclash for Android
+==================
+
+本产品整体以 GNU General Public License v3.0 发布（见 LICENSE）。
+
+上游与派生声明
+--------------
+
+1. UI 基座：ClashMetaForAndroid（CMFA）
+   - 来源：https://github.com/MetaCubeX/ClashMetaForAndroid
+   - 基线：v2.11.37，commit f454fa8c569ea2a2396f2fe453ac8263832001d8
+   - 许可：GPL-3.0
+   - 版权：Copyright (C) MetaCubeX and contributors
+   - 说明：本项目派生其 UI/设计组件并按 GPL-3.0 履行源代码、版权与许可证义务；本项目与 CMFA 上游无隶属或背书关系。
+
+2. 代理内核：MClash client-core
+   - 来源：MClash 桌面端 Rust `client-core` / `client-panel`
+   - 许可：MIT
+   - 版权：Copyright (C) MClash authors
+   - 说明：移植到 Android 时保留原始版权头与 MIT 许可文本；MIT 许可是 Rust Core 的许可，不改变整个 APK 因派生 CMFA 而适用的 GPL-3.0。
+
+3. 本项目不包含、不链接 mihomo、Clash.Meta 或任何 Go 内核。
+
+4. 第三方库与数据（AndroidX、Material Components、Kotlin、Rust crates、geo 数据等）的完整清单与许可证文本将在 M0/M5 通过 SBOM 与依赖审计生成，当前见 THIRD-PARTY-NOTICES.md。
+
+分发义务
+--------
+
+- 每个发布的 APK tag 同时提供对应完整源代码、构建脚本与修改记录。
+- 保留所有上游版权头与许可证文件。
+- 不删除或替换上游许可证声明。

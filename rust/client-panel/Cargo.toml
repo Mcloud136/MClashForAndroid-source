@@ -1,0 +1,32 @@
+[package]
+name = "client-panel"
+version = "2.0.0-beta.2"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+description = "MClash 控制面：面板登录/订阅同步/商店（GUI 进程内，跨平台）"
+
+[dependencies]
+base64 = "0.23.1"
+keyring = "4.2"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "charset", "http2"] }
+ring = "0.17.14"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2"
+tokio = { version = "1.54.1", features = ["rt", "time", "sync", "fs", "macros"] }
+tracing = "0.1.44"
+
+[target.'cfg(target_os = "android")'.dependencies]
+rustls = { version = "0.23.46", default-features = false, features = ["std", "tls12", "ring", "logging"] }
+webpki-roots = "1.0.12"
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread", "macros", "time", "net", "io-util"] }
+rcgen = "0.14"
+rustls = { version = "0.23.46", default-features = false, features = ["std", "tls12", "ring", "logging"] }
+rustls-pki-types = "1"
+tokio-rustls = "0.26.6"
+
+[lints]
+workspace = true
